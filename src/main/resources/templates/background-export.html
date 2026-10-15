@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Preparing your Excel export</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:28px;background:radial-gradient(ellipse at 15% 10%,#ddf5ed,transparent 55%),radial-gradient(ellipse at 90% 90%,#e4eaf9,transparent 55%),#f5f7fa;color:#1a3030;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.card{width:100%;max-width:560px;background:#fff;border:1px solid #e2eae7;border-radius:24px;padding:40px;box-shadow:0 22px 70px #23423c12}.eyebrow{font-size:11px;font-weight:750;letter-spacing:2px;color:#58746c;margin-bottom:28px}.icon{width:58px;height:58px;background:#e5f5ee;border:1px solid #cce8dc;color:#18734f;border-radius:17px;display:grid;place-items:center;margin-bottom:24px}h1{font-size:27px;letter-spacing:-.8px;margin:0 0 10px;line-height:1.25}.intro{color:#667871;font-size:14px;line-height:1.7;margin:0 0 26px}.file{display:flex;align-items:center;gap:12px;background:#f7f9f8;border:1px solid #edf0ee;padding:14px;border-radius:12px;margin-bottom:30px}.badge{font-size:10px;font-weight:800;color:#217450;background:#e4f1e9;padding:8px;border-radius:6px}.filename{font-size:13px;font-weight:600;overflow-wrap:anywhere;min-width:0}.progress-label{display:flex;justify-content:space-between;align-items:center;gap:15px;font-size:13px;font-weight:650;margin-bottom:12px}.percent{font-size:22px;font-variant-numeric:tabular-nums}.track{height:9px;background:#eaf0ed;border-radius:20px;overflow:hidden}.fill{height:100%;width:0;background:#248565;border-radius:20px;transition:width .6s ease}.count{font-size:12px;color:#6c7e76;margin:12px 0 28px;min-height:18px}.steps{display:flex;justify-content:space-between;gap:8px;border-top:1px solid #edf0ee;padding-top:22px;font-size:11px;color:#86968f}.steps span.active{color:#18734f;font-weight:700}.note{margin:25px 0 0;font-size:12px;color:#7a8a83;line-height:1.6}button{display:inline-block;margin-top:20px;background:#20795b;border:0;color:white;text-decoration:none;font:600 13px system-ui;padding:12px 18px;border-radius:9px;cursor:pointer}[hidden]{display:none!important}.failed .icon{background:#fff0ed;color:#b04436;border-color:#f2d5ce}.failed .fill{background:#b04436}@media(max-width:480px){.card{padding:26px}h1{font-size:24px}.steps{font-size:10px}}@media(prefers-reduced-motion:reduce){.fill{transition:none}}
+</style>
+</head>
+<body>
+<main class="card" id="card">
+<div class="eyebrow">EXCEL EXPORT</div>
+<div class="icon"><svg width="29" height="29" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h8M12 13v4"/></svg></div>
+<h1 id="title">Your export is on its way</h1>
+<p class="intro" id="intro">We’re preparing your Excel file in the background. You can continue working in your other tab.</p>
+<div class="file"><span class="badge">XLSX</span><span class="filename" id="filename">Excel report</span></div>
+<div role="status" aria-live="polite"><div class="progress-label"><span id="stage">Preparing export…</span><span class="percent" id="percent">0%</span></div></div>
+<div class="track" id="progress" role="progressbar" aria-label="Export preparation" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill" id="fill"></div></div>
+<p class="count" id="count">Getting your records ready</p>
+<div class="steps"><span id="step1" class="active">01 · Export records</span><span id="step2">02 · Prepare file</span><span id="step3">03 · Ready</span></div>
+<button id="retry" hidden>Retry status check</button>
+<p class="note" id="note">Keep this tab open. Your download will start automatically when the file is ready.</p>
+<noscript><p>JavaScript is required for live progress. Enable JavaScript and reload this page.</p></noscript>
+</main>
+<script>
+(function(){
+'use strict';
+const el=id=>document.getElementById(id), base=new URL(window.location.href);
+el('filename').textContent=base.searchParams.get('filename')||'Excel report';
+const statusUrl=new URL(base);statusUrl.searchParams.set('status','progress');
+const downloadUrl=new URL(base);downloadUrl.searchParams.set('status','generated');
+let failures=0, timer, finished=false;
+function render(s){
+ const ready=s.stage==='ready',failed=s.stage==='failed';
+ const labels={preparing:'Preparing export…',exporting:'Exporting records',finalizing:'Finalizing Excel file…',storing:'Saving to form…',ready:'Export complete',failed:'Export could not be completed'};
+ el('stage').textContent=labels[s.stage]||'Preparing export…';
+ el('percent').textContent=failed?'—':s.percent+'%';el('fill').style.width=s.percent+'%';el('progress').setAttribute('aria-valuenow',s.percent);
+ el('count').textContent=s.total>0?Number(s.processed).toLocaleString()+' of '+Number(s.total).toLocaleString()+' records processed':'Getting your records ready';
+ el('step2').classList.toggle('active',['finalizing','storing','ready'].includes(s.stage));el('step3').classList.toggle('active',ready);
+ if(s.stage==='finalizing'||s.stage==='storing')el('count').textContent='Records processed. Finishing up your file.';
+ if(s.storeToForm)el('note').textContent='Keep this tab open to see when your file has been saved to the form.';
+ if(failed){finished=true;el('card').classList.add('failed');el('title').textContent='We couldn’t finish your export';el('intro').textContent='Please return to the list and try again. If this continues, contact your administrator.';el('count').textContent='No completed file is available.';el('note').textContent='You can close this tab.';}
+ if(ready){finished=true;el('title').textContent=s.storeToForm?'Your file has been saved':'Your Excel file is ready';el('intro').textContent=s.storeToForm?'The export is complete. Your file is now available in the form.':'All done. Your download is starting automatically.';el('note').textContent=s.storeToForm?'You can close this tab and return to the form.':'Check your browser’s downloads for the file.';el('count').textContent='Export preparation complete';if(!s.storeToForm){window.location.assign(downloadUrl.href);}}
+}
+async function poll(){
+ clearTimeout(timer);el('retry').hidden=true;
+ try{const response=await fetch(statusUrl.href,{credentials:'same-origin',cache:'no-store'});if(!response.ok)throw new Error('status');const state=await response.json();render(state);failures=0;if(!finished)timer=setTimeout(poll,2000);}
+ catch(e){failures++;el('stage').textContent='Reconnecting to your export…';if(failures<5){timer=setTimeout(poll,3000);}else{el('stage').textContent='Unable to check export progress';el('count').textContent='The export may still be running. Retry to reconnect.';el('retry').hidden=false;}}
+}
+el('retry').addEventListener('click',()=>{failures=0;poll();});poll();
+})();
+</script>
+</body>
+</html>
