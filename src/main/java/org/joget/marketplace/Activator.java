@@ -8,7 +8,7 @@ import org.osgi.framework.ServiceRegistration;
 
 public class Activator implements BundleActivator {
 
-    public static final String VERSION = "8.0.24";
+    public static final String VERSION = "8.0.25";
     
     protected Collection<ServiceRegistration> registrationList;
 

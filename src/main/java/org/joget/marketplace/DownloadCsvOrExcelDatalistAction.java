@@ -7,6 +7,7 @@ import org.joget.apps.datalist.model.DataListActionDefault;
 import org.joget.apps.datalist.model.DataListActionResult;
 import org.joget.apps.datalist.model.DataListCollection;
 import org.joget.apps.datalist.model.DataListFilterQueryObject;
+import org.joget.apps.datalist.model.DataListPluginExtend;
 import org.joget.commons.util.FileManager;
 import org.joget.commons.util.LogUtil;
 import org.joget.workflow.model.service.WorkflowUserManager;
@@ -24,9 +25,11 @@ import org.joget.marketplace.util.DownloadCsvOrExcelUtil;
 import org.joget.marketplace.util.BackgroundExportStatus;
 import org.joget.plugin.base.PluginWebSupport;
 
-public class DownloadCsvOrExcelDatalistAction extends DataListActionDefault implements PluginWebSupport {
+public class DownloadCsvOrExcelDatalistAction extends DataListActionDefault implements PluginWebSupport, DataListPluginExtend {
 
     private final static String MESSAGE_PATH = "messages/DownloadCSVOrExcelDatalistAction";
+    /** Ticked row keys posted as ONE parameter (see getHTML): one parameter per row stops at the server's parameter limit. */
+    private final static String SELECTED_KEYS_PARAM = "downloadCsvOrExcelSelectedKeys";
 
     @Override
     public String getName() {
@@ -104,8 +107,81 @@ public class DownloadCsvOrExcelDatalistAction extends DataListActionDefault impl
         return downloadAs.equalsIgnoreCase("csv");
     }
 
+    /**
+     * Posts this action's ticked rows as one parameter instead of one per row: Tomcat 11 (Joget DX 9) rejects a
+     * request with more than maxParameterCount (default 1000) parameters, so about 1000 ticked rows never reached
+     * executeAction. The checkboxes are disabled only while the form is submitted by this button.
+     */
     @Override
-    public DataListActionResult executeAction(final DataList dataList, String[] rowKeys) {
+    public String getHTML(DataList dataList) {
+        if (dataList == null || dataList.getBinder() == null) {
+            return null;
+        }
+        String checkboxName = dataList.getDataListEncodedParamName(DataList.CHECKBOX_PREFIX + dataList.getBinder().getPrimaryKeyColumnName());
+        // Two ways the list form is submitted, both hooked before the request's fields are collected:
+        // DX 9.0 lets the button submit natively (a document capture-phase listener runs before the userview's
+        // AJAX submit handler, which removes and rebinds the form's own handlers); DX 9.1 cancels the click, adds
+        // an input.temp_button_input with the button's value and calls jQuery's form.submit(), which dispatches no
+        // native event (jQuery's special-event trigger hook runs before the jQuery submit handlers).
+        return "<script>(function(){var ac='" + jsString(dataList.getActionParamName()) + "',id='" + jsString(getPropertyString("id"))
+                + "',box='" + jsString(checkboxName) + "',param='" + SELECTED_KEYS_PARAM + "',flag='" + SELECTED_KEYS_PARAM + "|'+ac+'|'+id+'|'+box,last=null;"
+                + "if(window[flag]){return;}window[flag]=true;"
+                + "var collapse=function(form,v){"
+                + "if(!form||!form.querySelectorAll||v!==id){return;}"
+                + "var boxes=[].filter.call(form.querySelectorAll('input[type=checkbox],input[type=radio]'),function(c){return c.name===box&&c.checked&&!c.disabled;});"
+                + "if(!boxes.length){return;}"
+                + "var h=document.createElement('input');h.type='hidden';h.name=param;"
+                + "h.value=boxes.map(function(c){return encodeURIComponent(c.value);}).join(',');form.appendChild(h);"
+                + "boxes.forEach(function(c){c.disabled=true;});"
+                + "setTimeout(function(){boxes.forEach(function(c){c.disabled=false;});if(h.parentNode){h.parentNode.removeChild(h);}},0);};"
+                + "document.addEventListener('click',function(e){last=e.target&&e.target.closest?e.target.closest('button'):null;},true);"
+                + "document.addEventListener('submit',function(e){"
+                + "var s=e.submitter||last;last=null;"
+                + "if(s&&s.name===ac){collapse(e.target,s.value);}"
+                + "},true);"
+                + "var $=window.jQuery;if($&&$.event&&$.event.special){"
+                + "var sp=$.event.special.submit=$.event.special.submit||{},prev=sp.trigger;"
+                + "sp.trigger=function(){"
+                + "var t=this&&this.querySelectorAll?[].filter.call(this.querySelectorAll('input.temp_button_input'),function(i){return i.name===ac;}):[];"
+                + "if(t.length){collapse(this,t[t.length-1].value);}"
+                + "return prev?prev.apply(this,arguments):undefined;};}"
+                + "})();</script>";
+    }
+
+    private static String jsString(String value) {
+        StringBuilder sb = new StringBuilder();
+        for (char c : (value == null ? "" : value).toCharArray()) {
+            if (Character.isLetterOrDigit(c) || c == '-' || c == '_' || c == '.') {
+                sb.append(c);
+            } else {
+                sb.append(String.format("\\u%04x", (int) c));
+            }
+        }
+        return sb.toString();
+    }
+
+    /** The row keys Joget passed, or else the ones getHTML's script posted as one parameter. */
+    private String[] getSubmittedRowKeys(String[] rowKeys) {
+        HttpServletRequest request = WorkflowUtil.getHttpServletRequest();
+        String keys = (request != null) ? request.getParameter(SELECTED_KEYS_PARAM) : null;
+        if ((rowKeys != null && rowKeys.length > 0) || keys == null || keys.isEmpty()) {
+            return rowKeys;
+        }
+        String[] values = keys.split(",");
+        try {
+            for (int i = 0; i < values.length; i++) {
+                values[i] = java.net.URLDecoder.decode(values[i], "UTF-8");
+            }
+        } catch (java.io.UnsupportedEncodingException | IllegalArgumentException e) {
+            LogUtil.warn(getClassName(), "Invalid " + SELECTED_KEYS_PARAM + " parameter: " + e.getMessage());
+            return rowKeys;
+        }
+        return values;
+    }
+
+    @Override
+    public DataListActionResult executeAction(final DataList dataList, String[] submittedRowKeys) {
+        final String[] rowKeys = getSubmittedRowKeys(submittedRowKeys);
         String renameFile = getPropertyString("renameFile");
         String fileName = getPropertyString("filename");
         String delimiter = getPropertyString("delimiter");
@@ -346,8 +422,8 @@ public class DownloadCsvOrExcelDatalistAction extends DataListActionDefault impl
                 int count;
                 while ((count = in.read(buffer)) != -1) { page.write(buffer, 0, count); }
                 response.getWriter().write(page.toString("UTF-8"));
-            }
         }
+    }
     }
 
     /** Remove the completed background artifact after a successful download. */
